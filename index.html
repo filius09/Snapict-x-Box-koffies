@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photobooth Digital Stamp Card</title>
+    <!-- Menggunakan Tailwind CSS untuk tampilan yang modern & rapi -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Pustaka untuk generate QR Code otomatis -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        .stamp-circle {
+            transition: all 0.3s ease;
+        }
+        .stamped {
+            background-color: #ec4899 !important; /* Warna pink khas photobooth */
+            color: white;
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans min-h-screen flex flex-col items-center justify-center p-4">
+
+    <!-- KARTU UTAMA PELANGGAN -->
+    <div id="customer-view" class="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
+        <!-- Header Kartu -->
+        <div class="bg-gradient-to-r top-gradient from-indigo-600 to-pink-500 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold tracking-wide">MY PHOTOBOOTH</h1>
+            <p class="text-xs opacity-80 mt-1">Kumpulkan 5 stamp untuk 1 sesi foto GRATIS!</p>
+        </div>
+
+        <!-- Area Stamp -->
+        <div class="p-6">
+            <div class="grid grid-cols-5 gap-3 my-4 justify-items-center" id="stamp-container">
+                <!-- Slot Stamp 1-5 akan digenerate oleh JavaScript -->
+            </div>
+
+            <p id="status-message" class="text-center text-sm font-medium text-slate-600 my-4">
+                Yuk foto lagi untuk dapat stamp berikutnya!
+            </p>
+
+            <hr class="border-slate-100 my-4">
+
+            <!-- QR Code Pelanggan untuk di-scan Kasir -->
+            <div class="flex flex-col items-center justify-center py-2">
+                <p class="text-xs text-slate-400 mb-3 text-center">Tunjukkan QR Code ini ke kasir saat pembayaran untuk klaim stamp:</p>
+                <div id="qrcode" class="p-2 bg-white border border-slate-200 rounded-xl"></div>
+                <p id="customer-id" class="text-[10px] text-slate-300 mt-2 font-mono"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL ADMIN/KASIR (Tersembunyi, diakses via URL khusus) -->
+    <div id="admin-view" class="hidden w-full max-w-md bg-white rounded-3xl shadow-xl p-6 border-2 border-dashed border-indigo-500 mt-6">
+        <h2 class="text-lg font-bold text-indigo-600 mb-2 flex items-center gap-2">
+            🔒 Panel Kasir / Staf
+        </h2>
+        <p class="text-xs text-slate-500 mb-4">Gunakan panel ini khusus setelah memvalidasi pembayaran pelanggan.</p>
+        
+        <div class="flex gap-2">
+            <button onclick="addStampAdmin()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg shadow-indigo-200">
+                + Tambah 1 Stamp
+            </button>
+            <button onclick="resetStampAdmin()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-xl transition">
+                Reset
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // TOTAL MAKSIMAL STAMP
+        const MAX_STAMPS = 5;
+        
+        // 1. GENERATE ATAU AMBIL ID UNIK PELANGGAN
+        let customerId = localStorage.getItem('pb_customer_id');
+        if (!customerId) {
+            customerId = 'PB-' + Math.random().toString(36).substr(2, 9).toUpperCase();
+            localStorage.setItem('pb_customer_id', customerId);
+        }
+        document.getElementById('customer-id').innerText = customerId;
+
+        // 2. AMBIL DATA JUMLAH STAMP SEKARANG
+        let currentStamps = parseInt(localStorage.getItem('pb_stamps')) || 0;
+
+        // 3. RENDER TAMPILAN BULATAN STAMP
+        function renderStamps() {
+            const container = document.getElementById('stamp-container');
+            container.innerHTML = '';
+
+            for (let i = 1; i <= MAX_STAMPS; i++) {
+                const circle = document.createElement('div');
+                circle.className = "stamp-circle w-12 h-12 rounded-full border-2 border-slate-200 bg-slate-50 flex items-center justify-center font-bold text-slate-400 text-lg shadow-sm";
+                
+                if (i <= currentStamps) {
+                    circle.classList.add('stamped');
+                    circle.innerHTML = '📸'; // Icon jika sudah di-stamp
+                } else {
+                    circle.innerText = i; // Angka jika belum di-stamp
+                }
+                container.appendChild(circle);
+            }
+
+            // Update Pesan Status
+            const msg = document.getElementById('status-message');
+            if (currentStamps >= MAX_STAMPS) {
+                msg.innerHTML = "<span class='text-emerald-600 font-bold'>🎉 SELAMAT! Kupon Anda Penuh. Klaim 1 Sesi Foto Gratis ke Kasir!</span>";
+            } else {
+                msg.innerText = `Kamu punya ${currentStamps} stamp. ${MAX_STAMPS - currentStamps} lagi menuju foto gratis!`;
+            }
+        }
+
+        // 4. GENERATE QR CODE UNTUK DI-SCAN KASIR
+        // QR Code ini berisi URL halaman ini ditambah parameter ID pelanggan & instruksi admin
+        const currentUrl = window.location.href.split('?')[0];
+        const adminUrl = `${currentUrl}?action=add&id=${customerId}`;
+        
+        new QRCode(document.getElementById("qrcode"), {
+            text: adminUrl,
+            width: 150,
+            height: 150,
+            colorDark : "#1e1b4b",
+            colorLight : "#ffffff",
+            correctLevel : QRCode.CorrectLevel.H
+        });
+
+        // 5. DETEKSI APAKAH YANG MEMBUKA HALAMAN INI ADALAH KASIR
+        const urlParams = new URLSearchParams(window.location.search);
+        const action = urlParams.get('action');
+        const targetId = urlParams.get('id');
+
+        // Jika URL mendeteksi parameter '?action=add&id=...', tampilkan panel admin
+        if (action === 'add' && targetId === customerId) {
+            document.getElementById('admin-view').classList.remove('hidden');
+        }
+
+        // 6. FUNGSI TOMBOL ADMIN/KASIR
+        function addStampAdmin() {
+            if (currentStamps < MAX_STAMPS) {
+                currentStamps += 1;
+                localStorage.setItem('pb_stamps', currentStamps);
+                renderStamps();
+                alert('Stamp berhasil ditambahkan!');
+                // Bersihkan URL parameter agar kasir tidak sengaja re-stamping saat refresh
+                window.history.replaceState({}, document.title, window.location.pathname);
+                document.getElementById('admin-view').classList.add('hidden');
+            } else {
+                alert('Stamp sudah penuh! Silakan reset jika hadiah sudah diklaim.');
+            }
+        }
+
+        function resetStampAdmin() {
+            if (confirm('Apakah Anda yakin ingin me-reset kartu stamp pelanggan ini?')) {
+                currentStamps = 0;
+                localStorage.setItem('pb_stamps', currentStamps);
+                renderStamps();
+                window.history.replaceState({}, document.title, window.location.pathname);
+                document.getElementById('admin-view').classList.add('hidden');
+            }
+        }
+
+        // Jalankan fungsi render saat pertama kali dibuka
+        renderStamps();
+    </script>
+</body>
+</html>
